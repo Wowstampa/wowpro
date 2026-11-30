@@ -316,6 +316,27 @@ function CustomRequest({onAdd, onSwitch, registerPending}: {onAdd: (item: Item) 
   </div>;
 }
 
+type MoreItem = {label: string; icon?: React.ReactNode; onClick?: () => void; href?: string; external?: boolean; danger?: boolean; note?: boolean};
+// "Altre azioni" menu of the team quote panel: only the actions available in the current state.
+function MoreActions({items, disabled}: {items: MoreItem[]; disabled?: boolean}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+  if (!items.length) return null;
+  return <div className="qd-more" ref={ref}>
+    <button aria-expanded={open} className="qd-more__toggle" onClick={() => setOpen((value) => !value)} type="button"><MoreHorizontal size={15} /> Altre azioni</button>
+    {open ? <div className="qd-more__menu" role="menu">{items.map((item) => item.note
+      ? <p className="qd-more__note" key={item.label}>{item.label}</p>
+      : item.href ? <a href={item.href} key={item.label} onClick={() => setOpen(false)} rel={item.external ? 'noreferrer' : undefined} role="menuitem" target={item.external ? '_blank' : undefined}>{item.icon}{item.label}</a>
+      : <button className={item.danger ? 'is-danger' : ''} disabled={disabled} key={item.label} onClick={() => { setOpen(false); item.onClick?.(); }} role="menuitem" type="button">{item.icon}{item.label}</button>)}</div> : null}
+  </div>;
+}
+
 function QuoteDetail({quoteId, viewer, onChange, onReorder}: {quoteId: string; viewer: 'client' | 'team'; onChange: (quote: QuoteView) => void; onReorder?: (draft: ReorderDraft) => void}) {
   const [quote, setQuote] = useState<QuoteView | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -389,10 +410,13 @@ function QuoteDetail({quoteId, viewer, onChange, onReorder}: {quoteId: string; v
     return <div className="rt quote-detail qd">{confirmUi}
       <header className="qd-head">
         <div className="qd-head__top"><span className="rt-id">{quote.publicId} · {quote.kind === 'order' ? 'ORDINE' : 'PREVENTIVO'}</span><span className={`quote-status quote-status--${statusOf(quote).tone}`}>{statusOf(quote).label}</span>{quote.express ? <span className="qd-pill qd-pill--exp"><Zap size={12} /> Express</span> : null}
-          {!closed ? <details className="qd-more"><summary><MoreHorizontal size={15} /> Altre azioni</summary><div>
-            {quote.status === 'new' ? <button disabled={isActing} onClick={() => void act('review')} type="button"><CheckCircle2 size={14} /> Prendi in carico</button> : null}
-            {!quote.awaitingPayment ? <button className="is-danger" disabled={isActing} onClick={() => void act('cancel')} type="button"><X size={14} /> Annulla richiesta</button> : null}
-          </div></details> : null}</div>
+          <MoreActions items={[
+            ...(quote.status === 'new' ? [{label: 'Prendi in carico', icon: <CheckCircle2 size={14} />, onClick: () => void act('review')}] : []),
+            ...(quote.offer && quote.status !== 'cancelled' ? [{label: 'Scarica il preventivo in PDF', icon: <FileDown size={14} />, href: `/api/quotes/${quote.id}/pdf`}] : []),
+            ...(quote.invoiceUrl ? [{label: quote.orderName ? `Riepilogo ordine ${quote.orderName}` : 'Apri il checkout del cliente', icon: <ExternalLink size={14} />, href: quote.invoiceUrl, external: true}] : []),
+            ...(!closed && !quote.orderName ? [{label: 'Annulla richiesta', icon: <X size={14} />, onClick: () => void act('cancel'), danger: true}] : []),
+            ...(!closed && quote.orderName ? [{label: `Per annullare, annulla l’ordine ${quote.orderName} su Shopify: il preventivo si chiude da solo.`, note: true}] : []),
+          ]} disabled={isActing} /></div>
         <h2>{title} · <span className="qd-client">{quote.companyName}</span></h2>
         <div className="qd-meta"><span>Inviata il {shortDate(quote.createdAt)} da {quote.requesterName}</span>{quote.neededBy ? <span className={due !== null && due <= 5 ? 'qd-due' : ''}><CalendarClock size={14} /> Serve entro il {shortDate(quote.neededBy)}{due !== null ? due < 0 ? ' · scaduta' : due === 0 ? ' · oggi' : due === 1 ? ' · domani' : ` · tra ${due} giorni` : ''}</span> : null}{quote.orderName ? <span>Ordine {quote.orderName}</span> : null}</div>
         {quote.status === 'cancelled' ? <p className="qd-cancelled">Richiesta annullata</p> : <ol className="qd-steps">{STEPS.map((label, index) => <li className={index < step || step === 4 ? 'is-done' : index === step ? 'is-now' : ''} key={label}><i />{index + 1} · {label}</li>)}</ol>}
