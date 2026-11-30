@@ -346,7 +346,7 @@ function QuoteDetail({quoteId, viewer, onChange, onReorder}: {quoteId: string; v
   }, [load, paying]);
 
   async function act(action: 'review' | 'cancel') {
-    if (action === 'cancel' && (await ask({tone: 'danger', title: 'Annullare la richiesta?', message: quote?.express ? 'La richiesta verrà chiusa e i crediti della spedizione express ti verranno restituiti.' : 'La richiesta verrà chiusa e non potrà più essere pagata.', confirmLabel: 'Annulla richiesta', cancelLabel: 'Indietro'})) === null) return;
+    if (action === 'cancel' && (await ask({tone: 'danger', title: 'Annullare la richiesta?', message: quote?.express ? viewer === 'team' ? `La richiesta verrà chiusa e al cliente verranno restituiti in automatico i ${quote.express.credits.toLocaleString('it-IT', {useGrouping: 'always'} as Intl.NumberFormatOptions)} crediti della spedizione express, con un’email di conferma.` : 'La richiesta verrà chiusa e i crediti della spedizione express ti verranno restituiti in automatico.' : 'La richiesta verrà chiusa e non potrà più essere pagata.', confirmLabel: 'Annulla richiesta', cancelLabel: 'Indietro'})) === null) return;
     setIsActing(true);
     try { const result = await api<{quote: QuoteView}>(`/api/quotes/${quoteId}/status`, {method: 'POST', body: JSON.stringify({action})}); onChange(result.quote); await load(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Operazione non riuscita.'); } finally { setIsActing(false); }
   }
