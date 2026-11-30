@@ -2717,3 +2717,10 @@ textarea.bk-input { resize: vertical; line-height: 1.5; }
 }
 .quote-editor.qd-sec { overflow: visible; }
 .quote-editor.qd-sec .qd-foot { bottom: 0; border-radius: 0 0 18px 18px; }
+.qd-more__toggle { height: 32px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 9px; background: white; color: #3a4556; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.qd-more__toggle[aria-expanded="true"] { border-color: #b9e0c8; background: #f4faf6; }
+.qd-more__menu { position: absolute; right: 0; top: 38px; z-index: 6; width: 270px; padding: 6px; display: grid; gap: 2px; border: 1px solid var(--line); border-radius: 12px; background: white; box-shadow: 0 14px 30px -12px rgba(10,13,21,.25); }
+.qd-more__menu a, .qd-more__menu button { padding: 9px 10px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: 8px; background: none; color: #172130; font: inherit; font-size: 13px; font-weight: 700; text-align: left; text-decoration: none; cursor: pointer; }
+.qd-more__menu a:hover, .qd-more__menu button:hover { background: #f6f8fa; }
+.qd-more__menu .is-danger { color: #b42318; }
+.qd-more__note { margin: 4px 0 0; padding: 8px 10px; border-top: 1px solid var(--line); color: #6b7686; font-size: 12px; line-height: 1.4; }
