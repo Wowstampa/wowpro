@@ -460,3 +460,10 @@ export async function productHandles(ids: string[]) {
   const data = await shopifyAdminQuery<{nodes: Array<{id: string; handle: string; onlineStoreUrl: string | null} | null>}>(`query PriceListHandles($ids: [ID!]!) { nodes(ids: $ids) { ... on Product { id handle onlineStoreUrl } } }`, {ids: unique});
   return new Map(data.nodes.filter((node): node is {id: string; handle: string; onlineStoreUrl: string | null} => !!node?.handle).map((node) => [node.id, {handle: node.handle, url: node.onlineStoreUrl}]));
 }
+
+// Link to a page of the Shopify admin (orders, draft orders…) for the team.
+export function shopifyAdminUrl(path: string) {
+  const domain = getStoreDomain().replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const handle = process.env.SHOPIFY_ADMIN_STORE_HANDLE || (domain.endsWith('.myshopify.com') ? domain.replace('.myshopify.com', '') : '');
+  return handle ? `https://admin.shopify.com/store/${handle}/${path}` : `https://${domain}/admin/${path}`;
+}
