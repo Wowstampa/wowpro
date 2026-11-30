@@ -413,6 +413,7 @@ function QuoteDetail({quoteId, viewer, onChange, onReorder}: {quoteId: string; v
           <MoreActions items={[
             ...(quote.status === 'new' ? [{label: 'Prendi in carico', icon: <CheckCircle2 size={14} />, onClick: () => void act('review')}] : []),
             ...(quote.offer && quote.status !== 'cancelled' ? [{label: 'Scarica il preventivo in PDF', icon: <FileDown size={14} />, href: `/api/quotes/${quote.id}/pdf`}] : []),
+            ...(quote.orderName || (quote.status === 'quoted' && quote.offer) ? [{label: quote.orderName ? `Apri l’ordine ${quote.orderName} in Shopify` : 'Apri l’ordine bozza in Shopify', icon: <ShoppingBag size={14} />, href: `/api/quotes/${quote.id}/shopify-admin`, external: true}] : []),
             ...(quote.invoiceUrl ? [{label: quote.orderName ? `Riepilogo ordine ${quote.orderName}` : 'Apri il checkout del cliente', icon: <ExternalLink size={14} />, href: quote.invoiceUrl, external: true}] : []),
             ...(!closed && !quote.orderName ? [{label: 'Annulla richiesta', icon: <X size={14} />, onClick: () => void act('cancel'), danger: true}] : []),
             ...(!closed && quote.orderName ? [{label: `Per annullare, annulla l’ordine ${quote.orderName} su Shopify: il preventivo si chiude da solo.`, note: true}] : []),
