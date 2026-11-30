@@ -1,9 +1,9 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- Shopify CDN thumbnails are already resized. */
 
-import {ArrowRight, CheckCircle2, Zap, Palette, Receipt, RotateCcw, FileDown, Upload, CreditCard, LayoutGrid, PenLine, ExternalLink, FileText, Loader2, Package, Paperclip, Plus, Search, Send, ShoppingBag, Trash2, X, Gift, Tags} from 'lucide-react';
+import {AlertTriangle, ArrowRight, CalendarClock, Check, CheckCircle2, ClipboardList, MessageSquare, MoreHorizontal, UserRound, Zap, Palette, Receipt, RotateCcw, FileDown, Upload, CreditCard, LayoutGrid, PenLine, ExternalLink, FileText, Loader2, Package, Paperclip, Plus, Search, Send, ShoppingBag, Trash2, X, Gift, Tags} from 'lucide-react';
 import Link from 'next/link';
-import {FormEvent, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 
 import {ACCEPTED_FILES, formatBytes, putWithProgress, validateFiles} from '@/components/request-files';
 import {useConfirm} from '@/components/confirm-dialog';
@@ -327,6 +327,7 @@ function QuoteDetail({quoteId, viewer, onChange, onReorder}: {quoteId: string; v
   const [isActing, setIsActing] = useState(false);
   const [paying, setPaying] = useState(false);
   const [showTransfer, setShowTransfer] = useState(false);
+  const [tab, setTab] = useState<'work' | 'chat'>('work');
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -378,11 +379,88 @@ function QuoteDetail({quoteId, viewer, onChange, onReorder}: {quoteId: string; v
   if (!quote) return <div className="rt-loading">{error ? <p className="form-error">{error}</p> : <><Loader2 className="spin" size={20} /> Caricamento…</>}</div>;
   const closed = quote.status === 'paid' || quote.status === 'cancelled';
 
+  if (viewer === 'team') {
+    const step = quote.status === 'new' ? 0 : quote.status === 'in_review' ? 1 : quote.status === 'quoted' ? 2 : quote.status === 'paid' ? 4 : -1;
+    const STEPS = ['Richiesta letta', 'Prepara l’offerta', 'Attesa pagamento', 'Ordine'];
+    const due = quote.neededBy ? Math.ceil((new Date(`${quote.neededBy}T12:00:00`).getTime() - new Date().setHours(12, 0, 0, 0)) / 86_400_000) : null;
+    const clientFiles = messages.filter((message) => message.file && message.fromClient);
+    const comments = messages.filter((message) => message.kind === 'comment').length;
+    const title = quote.items.length === 1 ? quote.items[0].productTitle : `${quote.items.length} prodotti`;
+    return <div className="rt quote-detail qd">{confirmUi}
+      <header className="qd-head">
+        <div className="qd-head__top"><span className="rt-id">{quote.publicId} · {quote.kind === 'order' ? 'ORDINE' : 'PREVENTIVO'}</span><span className={`quote-status quote-status--${statusOf(quote).tone}`}>{statusOf(quote).label}</span>{quote.express ? <span className="qd-pill qd-pill--exp"><Zap size={12} /> Express</span> : null}
+          {!closed ? <details className="qd-more"><summary><MoreHorizontal size={15} /> Altre azioni</summary><div>
+            {quote.status === 'new' ? <button disabled={isActing} onClick={() => void act('review')} type="button"><CheckCircle2 size={14} /> Prendi in carico</button> : null}
+            {!quote.awaitingPayment ? <button className="is-danger" disabled={isActing} onClick={() => void act('cancel')} type="button"><X size={14} /> Annulla richiesta</button> : null}
+          </div></details> : null}</div>
+        <h2>{title} · <span className="qd-client">{quote.companyName}</span></h2>
+        <div className="qd-meta"><span>Inviata il {shortDate(quote.createdAt)} da {quote.requesterName}</span>{quote.neededBy ? <span className={due !== null && due <= 5 ? 'qd-due' : ''}><CalendarClock size={14} /> Serve entro il {shortDate(quote.neededBy)}{due !== null ? due < 0 ? ' · scaduta' : due === 0 ? ' · oggi' : due === 1 ? ' · domani' : ` · tra ${due} giorni` : ''}</span> : null}{quote.orderName ? <span>Ordine {quote.orderName}</span> : null}</div>
+        {quote.status === 'cancelled' ? <p className="qd-cancelled">Richiesta annullata</p> : <ol className="qd-steps">{STEPS.map((label, index) => <li className={index < step || step === 4 ? 'is-done' : index === step ? 'is-now' : ''} key={label}><i />{index + 1} · {label}</li>)}</ol>}
+        <nav className="qd-tabs" role="tablist"><button aria-selected={tab === 'work'} className={tab === 'work' ? 'is-on' : ''} onClick={() => setTab('work')} role="tab" type="button"><ClipboardList size={15} /> Richiesta e offerta</button><button aria-selected={tab === 'chat'} className={tab === 'chat' ? 'is-on' : ''} onClick={() => setTab('chat')} role="tab" type="button"><MessageSquare size={15} /> Conversazione{comments ? <b>{comments}</b> : null}</button></nav>
+      </header>
+
+      {tab === 'work' ? <>
+        <section className="qd-sec">
+          <div className="qd-sec__head"><span className="qd-num">1</span><strong>Cosa chiede il cliente</strong><small>{quote.items.length} {quote.items.length === 1 ? 'prodotto' : 'prodotti'}</small></div>
+          <div className="qd-sec__body">
+            {quote.status !== 'cancelled' && quote.express ? <ExpressShipping onChange={(next) => { onChange(next); void load(); }} quote={quote} viewer={viewer} /> : null}
+            {quote.items.map((item, index) => {
+              const rows = [...(item.variantTitle ? [{name: 'Variante', value: item.variantTitle}] : []), ...(item.options || []).filter((option) => !item.variantTitle.includes(option.value))];
+              const hasQuantity = rows.some((row) => /quantit/i.test(row.name));
+              return <div className="qd-prod" key={index}>
+                {item.imageUrl ? <img alt="" src={item.imageUrl} /> : <span className="qd-prod__ph"><Package size={22} /></span>}
+                <div><h4>{item.productTitle}{!hasQuantity ? <em>{item.quantity} pz</em> : null}{item.productId === 'custom' ? <em>Richiesta personalizzata</em> : null}</h4>
+                  {rows.length ? <dl className="qd-spec">{rows.map((row) => <Fragment key={row.name}><dt>{row.name}</dt><dd className={/da consigliare/i.test(row.value) ? 'ask' : ''}>{/da consigliare/i.test(row.value) ? <UserRound size={13} /> : null}{row.value}</dd></Fragment>)}</dl> : null}
+                  {item.note ? <p className="qd-note">{item.note}</p> : null}
+                  {item.listPrice ? <p className="qd-ref"><Tags size={14} /> Prezzo indicativo di partenza: {euro(item.listPrice)} cad. (dal listino del cliente o dal sito)</p> : null}
+                  {item.graphicRequest ? <a className="quote-graphic-chip" href={`/admin/richieste?r=${item.graphicRequest.id}`}><Palette size={11} /> Grafica {item.graphicRequest.publicId} · {item.graphicRequest.title}</a> : null}
+                </div>
+              </div>;
+            })}
+            {quote.notes || clientFiles.length ? <div className="qd-two">
+              <div className="qd-box"><small>Note del cliente</small><p>{quote.notes || 'Nessuna nota.'}</p></div>
+              <div className="qd-box"><small>File allegati</small>{clientFiles.length ? clientFiles.map((message) => <a className="quote-file" href={`/api/quotes/files/${message.id}`} key={message.id} rel="noreferrer" target="_blank"><FileText size={15} />{message.file?.name}<small>{formatBytes(message.file?.size || 0)}</small></a>) : <p>Nessun file.</p>}</div>
+            </div> : null}
+          </div>
+        </section>
+
+        {!closed && !quote.awaitingPayment ? <OfferEditor onSaved={(next) => { onChange(next); void load(); }} quote={quote} /> : null}
+
+        {quote.offer && quote.status !== 'cancelled' && (closed || quote.awaitingPayment) ? <section className="qd-sec">
+          <div className="qd-sec__head"><span className="qd-num">2</span><strong>{quote.status === 'paid' ? 'Ordine pagato' : 'Offerta inviata'}</strong><small>{quote.orderName ? `Ordine ${quote.orderName}` : ''}</small></div>
+          <div className="qd-sec__body">
+            <ul className="qd-lines">{quote.offer.lines.map((line, index) => <li key={index}><span><b>{line.quantity} × {line.title}</b>{line.properties?.length ? <small>{line.properties.map((property) => property.name === 'Descrizione' ? property.value : `${property.name}: ${property.value}`).join(' · ')}</small> : null}</span><strong>{euro(line.unitPrice * line.quantity)}</strong></li>)}{quote.offer.shipping ? <li><span>Spedizione</span><strong>{euro(quote.offer.shipping)}</strong></li> : null}</ul>
+            <div className="qd-paidtotal"><span>Totale IVA inclusa</span><strong>{quote.total !== null ? euro(quote.total, quote.currency) : '—'}</strong></div>
+            {quote.awaitingPayment ? <TransferStatus onChange={(next) => { onChange(next); void load(); }} onOpenDetails={() => setShowTransfer(true)} quote={quote} viewer={viewer} /> : null}
+            {quote.status === 'paid' ? <ExpressShipping onChange={(next) => { onChange(next); void load(); }} quote={quote} viewer={viewer} /> : null}
+            {(quote.status === 'quoted' || quote.status === 'paid') && !quote.expired ? <FilesSync onDone={() => void load()} quoteId={quote.id} /> : null}
+            <a className="quote-pdf" download href={`/api/quotes/${quote.id}/pdf`}><FileDown size={15} /> Scarica il preventivo in PDF</a>
+          </div>
+        </section> : null}
+      </> : <>
+        <section className="qd-sec"><div className="qd-sec__body">
+          <ol className="rt-timeline">
+            {messages.map((message) => message.kind === 'event'
+              ? <li className="rt-event rt-event--info" key={message.id}><span className="rt-dot" /><p>{message.body}</p><time>{dateTime(message.createdAt)}</time></li>
+              : <li className={`rt-comment${message.mine ? ' rt-comment--mine' : ''}`} key={message.id}><span className="rt-avatar">{message.authorName.split(' ').slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</span><div><header><b>{message.authorName}</b><time>{dateTime(message.createdAt)}</time></header>{message.body ? <p>{message.body}</p> : null}{message.file ? <a className="quote-file" href={`/api/quotes/files/${message.id}`} rel="noreferrer" target="_blank"><FileText size={15} />{message.file.name}<small>{formatBytes(message.file.size)}</small></a> : null}</div></li>)}
+          </ol>
+        </div></section>
+        {!closed ? <form className="rt-composer" onSubmit={send}>
+          <textarea maxLength={4000} onChange={(event) => setBody(event.target.value)} placeholder="Scrivi al cliente…" rows={3} value={body} />
+          <div className="rt-composer__bar"><span className="quote-composer__left"><input accept={ACCEPTED_FILES} hidden onChange={(event) => setFile(event.target.files?.[0] || null)} ref={fileInput} type="file" /><button className="client-action" onClick={() => fileInput.current?.click()} type="button"><Paperclip size={15} />{file ? file.name : 'Allega'}</button></span>
+            <button className="client-action client-action--primary" disabled={isSending || (!body.trim() && !file)} type="submit">{isSending ? <Loader2 className="spin" size={15} /> : <Send size={15} />}Invia messaggio</button></div>
+        </form> : null}
+      </>}
+      {showTransfer && quote.offer ? <BankTransferModal companyName={quote.companyName} currency={quote.currency} lines={quote.offer.lines} onClose={() => setShowTransfer(false)} orderName={quote.orderName} shipping={quote.offer.shipping} statusUrl={quote.invoiceUrl} total={quote.total} /> : null}
+      {error ? <p className="form-error">{error}</p> : null}
+    </div>;
+  }
+
   return <div className="rt quote-detail">{confirmUi}
     <header className="rt-head">
       <div className="rt-head__top"><span className="rt-id">{quote.publicId}</span><span className={`quote-status quote-status--${statusOf(quote).tone}`}>{statusOf(quote).label}</span></div>
-      <h2>{quote.kind === 'order' ? 'Richiesta d’ordine' : 'Richiesta di preventivo'}{viewer === 'team' ? ` · ${quote.companyName}` : ''}</h2>
-      <div className="rt-meta"><span>Inviata il {shortDate(quote.createdAt)}{viewer === 'team' ? ` da ${quote.requesterName}` : ''}</span>{quote.neededBy ? <span>Serve entro il {shortDate(quote.neededBy)}</span> : null}{quote.orderName ? <span>Ordine {quote.orderName}</span> : null}</div>
+      <h2>{quote.kind === 'order' ? 'Richiesta d’ordine' : 'Richiesta di preventivo'}</h2>
+      <div className="rt-meta"><span>Inviata il {shortDate(quote.createdAt)}</span>{quote.neededBy ? <span>Serve entro il {shortDate(quote.neededBy)}</span> : null}{quote.orderName ? <span>Ordine {quote.orderName}</span> : null}</div>
       {onReorder && (quote.status === 'paid' || quote.status === 'cancelled' || quote.expired) ? <button className="client-action quote-reorder" onClick={() => onReorder({source: quote.publicId, notes: `Riordino di ${quote.publicId}.`, items: quote.items})} type="button"><RotateCcw size={14} /> Riordina gli stessi prodotti</button> : null}
     </header>
 
@@ -402,9 +480,7 @@ function QuoteDetail({quoteId, viewer, onChange, onReorder}: {quoteId: string; v
       {viewer === 'client' && quote.status === 'quoted' && !quote.awaitingPayment && quote.invoiceUrl ? <><button className="buy-form__pay" onClick={pay} type="button"><CreditCard size={17} /> Accetta e paga con carta</button>{paying ? <p className="quote-offer__wait"><Loader2 className="spin" size={14} /> In attesa della conferma del pagamento… <a href={quote.invoiceUrl} rel="noreferrer" target="_blank">Riapri il checkout <ExternalLink size={12} /></a></p> : <p className="quote-offer__wait">Pagamento sicuro sul checkout WowStampa. Hai domande? Scrivi qui sotto.</p>}</> : null}
     </section> : null}
 
-    {viewer === 'team' && !closed && !quote.awaitingPayment ? <OfferEditor onSaved={(next) => { onChange(next); void load(); }} quote={quote} /> : null}
 
-    {viewer === 'team' && (quote.status === 'quoted' || quote.status === 'paid') && !quote.expired ? <FilesSync onDone={() => void load()} quoteId={quote.id} /> : null}
 
     <section className="rt-section"><h3>Prodotti richiesti</h3>
       <ul className="quote-items">{quote.items.map((item, index) => <li key={index}>{item.imageUrl ? <img alt="" src={item.imageUrl} /> : <i><Package size={16} /></i>}<div><strong>{item.productTitle}</strong><small>{itemDetails(item).join(' · ')}</small>{item.note ? <p>{item.note}</p> : null}{item.graphicRequest ? <a className="quote-graphic-chip" href={viewer === 'client' ? `/dashboard/richieste?r=${item.graphicRequest.id}` : `/admin/richieste?r=${item.graphicRequest.id}`}><Palette size={11} /> Grafica {item.graphicRequest.publicId} · {item.graphicRequest.title}</a> : null}</div></li>)}</ul>
@@ -424,7 +500,6 @@ function QuoteDetail({quoteId, viewer, onChange, onReorder}: {quoteId: string; v
       <textarea maxLength={4000} onChange={(event) => setBody(event.target.value)} placeholder={viewer === 'client' ? 'Scrivi al tuo account manager…' : 'Scrivi al cliente…'} rows={2} value={body} />
       <div className="rt-composer__bar">
         <span className="quote-composer__left"><input accept={ACCEPTED_FILES} hidden onChange={(event) => setFile(event.target.files?.[0] || null)} ref={fileInput} type="file" /><button className="client-action" onClick={() => fileInput.current?.click()} type="button"><Paperclip size={15} />{file ? file.name : 'Allega'}</button>
-          {viewer === 'team' && quote.status === 'new' ? <button className="client-action" disabled={isActing} onClick={() => void act('review')} type="button">Prendi in carico</button> : null}
           {!quote.awaitingPayment ? <button className="client-action client-action--danger" disabled={isActing} onClick={() => void act('cancel')} type="button">Annulla richiesta</button> : null}</span>
         <button className="client-action client-action--primary" disabled={isSending || (!body.trim() && !file)} type="submit">{isSending ? <Loader2 className="spin" size={15} /> : <Send size={15} />}Invia</button>
       </div>
@@ -475,34 +550,46 @@ function OfferEditor({quote, onSaved}: {quote: QuoteView; onSaved: (quote: Quote
     try { const result = await api<{quote: QuoteView}>(`/api/quotes/${quote.id}/offer`, {method: 'POST', body: JSON.stringify({lines: payload, shipping: toNumber(shipping), note, validUntil: validUntil || null})}); onSaved(result.quote); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Preventivo non inviato.'); } finally { setIsSaving(false); }
   }
 
-  return <section className="quote-editor">
-    <h3>{quote.offer ? 'Aggiorna il preventivo' : 'Prepara il preventivo'}</h3>
-    <p>Prezzi unitari IVA esclusa. Scrivi le righe come devono comparire nell’ordine: all’invio viene creato l’ordine bozza in Shopify e il cliente riceve il link per pagare.</p>
-    {requests.length ? <div className="quote-request">
-      <h4>Richiesta del cliente</h4>
-      {requests.map((item, index) => <div key={index}><strong>{item.productTitle}</strong>{(item.options || []).length ? <small>{(item.options || []).map((option) => `${option.name}: ${option.value}`).join(' · ')}</small> : null}{item.note ? <p>{item.note}</p> : null}</div>)}
-      {quote.notes ? <p className="quote-request__notes"><b>Note:</b> {quote.notes}</p> : null}
-    </div> : null}
-    <div className="quote-editor__lines">{lines.map((line) => {
-      const custom = !line.variantId;
-      return <div className={custom ? 'quote-line quote-line--custom' : 'quote-line'} key={line.key}>
-        <header>
-          <span className="quote-line__tag">{custom ? <><PenLine size={12} /> Riga personalizzata</> : <><Package size={12} /> Prodotto a catalogo</>}</span>
-          <button aria-label="Rimuovi riga" onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))} type="button"><Trash2 size={14} /></button>
-        </header>
-        {custom ? <label className="quote-line__field"><span>Nome prodotto nell’ordine</span><input maxLength={250} onChange={(event) => update(line.key, {title: event.target.value})} placeholder="Es. Adesivi PVC prespaziati sagomati 60×50 cm" value={line.title} /></label> : <strong className="quote-line__title">{line.title}</strong>}
-        <label className="quote-line__field"><span>{custom ? 'Descrizione e specifiche' : 'Specifiche'} <small>una per riga, es. “Materiale: PVC 510g”</small></span><textarea maxLength={3000} onChange={(event) => update(line.key, {details: event.target.value})} placeholder={'Materiale: Vinile polimerico\nFinitura: Laminazione opaca\nLavorazione: Taglio sagomato'} rows={custom ? 4 : Math.min(6, Math.max(2, line.details.split('\n').length))} value={line.details} /></label>
-        <div className="quote-line__numbers">
-          <label>Q.tà<input inputMode="numeric" onChange={(event) => update(line.key, {quantity: event.target.value.replace(/\D/g, '').slice(0, 6)})} value={line.quantity} /></label>
-          <label>€ cad. IVA escl.<input inputMode="decimal" onChange={(event) => update(line.key, {unitPrice: event.target.value.replace(/[^\d,.]/g, '').slice(0, 12)})} placeholder="0,00" value={line.unitPrice} /></label>
-          <span>{euro(toNumber(line.unitPrice) * (Number(line.quantity) || 0))}</span>
-        </div>
-      </div>;
-    })}
-      <button className="quote-editor__add" onClick={() => setLines((current) => [...current, {key: `n${Date.now()}`, variantId: '', title: '', quantity: '1', unitPrice: '', details: '', request: ''}])} type="button"><Plus size={15} /> Aggiungi riga personalizzata</button>
+  const lineTotal = lines.reduce((total, line) => total + toNumber(line.unitPrice) * (Number(line.quantity) || 0), 0);
+  const shippingValue = toNumber(shipping);
+  const vat = Math.round(subtotal * 0.22 * 100) / 100;
+  const missingPrices = lines.filter((line) => !toNumber(line.unitPrice)).length;
+  const toAdvise = lines.filter((line) => /da consigliare/i.test(line.details)).length;
+  const checks: Array<{ok: boolean; text: string}> = [
+    {ok: lines.length > 0 && !missingPrices, text: missingPrices ? `${missingPrices} ${missingPrices === 1 ? 'riga' : 'righe'} senza prezzo` : 'Prezzi compilati'},
+    {ok: !quote.express || shippingValue > 0, text: shippingValue > 0 ? `Spedizione ${euro(shippingValue)}${quote.express ? ' (express)' : ''}` : quote.express ? 'Express richiesto: indica il costo della spedizione' : 'Spedizione inclusa'},
+    {ok: !toAdvise, text: toAdvise ? `${toAdvise === 1 ? '1 scelta' : `${toAdvise} scelte`} “da consigliare” da sostituire nelle specifiche` : 'Nessuna scelta in sospeso'},
+  ];
+
+  return <section className="qd-sec quote-editor">
+    <div className="qd-sec__head"><span className="qd-num">2</span><strong>{quote.offer ? 'Aggiorna l’offerta' : 'Prepara l’offerta'}</strong><small>Prezzi IVA esclusa · diventa un ordine Shopify da pagare</small></div>
+    <div className="qd-sec__body">
+      {requests.length ? <p className="qd-hint"><PenLine size={14} /> {requests.length === 1 ? 'Una riga è' : `${requests.length} righe sono`} senza variante del catalogo: scrivi il nome del prodotto come deve comparire nell’ordine.</p> : null}
+      <div className="quote-editor__lines">{lines.map((line) => {
+        const custom = !line.variantId;
+        return <div className={custom ? 'quote-line quote-line--custom' : 'quote-line'} key={line.key}>
+          <header>
+            <span className="quote-line__tag">{custom ? <><PenLine size={12} /> Riga personalizzata</> : <><Package size={12} /> Prodotto a catalogo</>}</span>
+            <button aria-label="Rimuovi riga" onClick={() => setLines((current) => current.filter((item) => item.key !== line.key))} type="button"><Trash2 size={14} /></button>
+          </header>
+          {custom ? <label className="quote-line__field"><span>Nome prodotto nell’ordine</span><input maxLength={250} onChange={(event) => update(line.key, {title: event.target.value})} placeholder="Es. Adesivi PVC prespaziati sagomati 60×50 cm" value={line.title} /></label> : <strong className="quote-line__title">{line.title}</strong>}
+          <label className="quote-line__field"><span>{custom ? 'Descrizione e specifiche' : 'Specifiche'} <small>una per riga, le vede il cliente e finiscono nell’ordine</small></span><textarea className={/da consigliare/i.test(line.details) ? 'has-ask' : ''} maxLength={3000} onChange={(event) => update(line.key, {details: event.target.value})} placeholder={'Materiale: Vinile polimerico\nFinitura: Laminazione opaca\nLavorazione: Taglio sagomato'} rows={custom ? 4 : Math.min(6, Math.max(2, line.details.split('\n').length))} value={line.details} /></label>
+          <div className="quote-line__numbers">
+            <label>Q.tà<input inputMode="numeric" onChange={(event) => update(line.key, {quantity: event.target.value.replace(/\D/g, '').slice(0, 6)})} value={line.quantity} /></label>
+            <label>€ cad. IVA escl.<input inputMode="decimal" onChange={(event) => update(line.key, {unitPrice: event.target.value.replace(/[^\d,.]/g, '').slice(0, 12)})} placeholder="0,00" value={line.unitPrice} /></label>
+            <span>{euro(toNumber(line.unitPrice) * (Number(line.quantity) || 0))}<small>{Number(line.quantity) || 0} × {euro(toNumber(line.unitPrice))}</small></span>
+          </div>
+        </div>;
+      })}
+        <button className="quote-editor__add" onClick={() => setLines((current) => [...current, {key: `n${Date.now()}`, variantId: '', title: '', quantity: '1', unitPrice: '', details: '', request: ''}])} type="button"><Plus size={15} /> Aggiungi una riga</button>
+      </div>
+      <div className="qd-row3"><label className="buy-field"><span>Spedizione €</span><input inputMode="decimal" onChange={(event) => setShipping(event.target.value)} value={shipping} /></label><label className="buy-field"><span>Valido fino al</span><input min={inDays(0)} onChange={(event) => setValidUntil(event.target.value)} type="date" value={validUntil} /></label><label className="buy-field"><span>Nota per il cliente <small>facoltativa</small></span><input maxLength={2000} onChange={(event) => setNote(event.target.value)} placeholder="Tempi di produzione, condizioni…" value={note} /></label></div>
+      <div className="qd-sum">
+        <div className="qd-check"><b>Prima di inviare</b>{checks.map((check) => <span className={check.ok ? 'ok' : 'warn'} key={check.text}>{check.ok ? <Check size={15} /> : <AlertTriangle size={15} />}{check.text}</span>)}</div>
+        <div className="qd-totals"><div><span>Prodotti</span><span>{euro(lineTotal)}</span></div><div><span>Spedizione</span><span>{shippingValue ? euro(shippingValue) : 'inclusa'}</span></div><div><span>IVA 22% (stima)</span><span>{euro(vat)}</span></div><div className="big"><span>Totale</span><span>{euro(subtotal + vat)}</span></div></div>
+      </div>
+      {error ? <p className="form-error">{error}</p> : null}
     </div>
-    <div className="quote-editor__extra"><label className="buy-field"><span>Spedizione €</span><input inputMode="decimal" onChange={(event) => setShipping(event.target.value)} value={shipping} /></label><label className="buy-field"><span>Valido fino al</span><input min={inDays(0)} onChange={(event) => setValidUntil(event.target.value)} type="date" value={validUntil} /></label><label className="buy-field is-wide"><span>Nota per il cliente <small>facoltativo</small></span><input maxLength={2000} onChange={(event) => setNote(event.target.value)} placeholder="Tempi di produzione, condizioni…" value={note} /></label></div>
-    <footer><span>Imponibile <b>{euro(subtotal)}</b> + IVA</span><button className="client-action client-action--primary" disabled={isSaving} onClick={() => void save()} type="button">{isSaving ? <Loader2 className="spin" size={15} /> : <Send size={15} />}{quote.offer ? 'Aggiorna e reinvia' : 'Invia preventivo'}</button></footer>
-    {error ? <p className="form-error">{error}</p> : null}
+    <footer className="qd-foot"><small>{quote.offer ? 'Il cliente riceve l’offerta aggiornata via email e nel portale.' : 'All’invio il cliente riceve l’offerta via email e nel portale, con il link per pagare.'}</small><button className="qd-primary" disabled={isSaving} onClick={() => void save()} type="button">{isSaving ? <Loader2 className="spin" size={16} /> : <Send size={16} />}{quote.offer ? 'Aggiorna e reinvia al cliente' : 'Invia preventivo al cliente'}</button></footer>
   </section>;
 }
